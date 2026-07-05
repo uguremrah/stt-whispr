@@ -5,6 +5,14 @@ __pycache__/
 *.pyc
 spike/audio/user/
 
+# Python packaging artifacts
+*.egg-info/
+build/
+dist/
+
+# App runtime state lives in %APPDATA%\stt-wispr (config.toml, corrections.toml,
+# health.jsonl), never in the repo.
+
 # OS / editor cruft
 Thumbs.db
 .DS_Store

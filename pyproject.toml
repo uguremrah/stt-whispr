@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sttwispr"
+version = "0.1.0"
+description = "Fully-local private dictation pipeline for Windows 11 (Phase 1 core)."
+requires-python = ">=3.11"
+# These are already pinned in the .venv (requirements-spike.txt). Listed for
+# documentation; installation uses --no-deps so the verified engine environment
+# (sherpa-onnx 1.13.3, faster-whisper 1.2.1, ctranslate2 4.8.1, onnxruntime 1.27.0,
+# numpy 2.5.1) is never upgraded/downgraded.
+dependencies = [
+    "numpy>=2.0",
+    "sounddevice>=0.5",
+    "soundfile>=0.13",
+    "soxr>=1.0",
+    "onnxruntime>=1.20",
+    "sherpa-onnx>=1.13",
+    "faster-whisper>=1.2",
+    "pycaw>=20240210",
+    "comtypes>=1.4",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+sttwispr = "sttwispr.__main__:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"sttwispr" = ["assets/*.onnx"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
