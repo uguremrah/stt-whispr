@@ -1,5 +1,9 @@
 # Phase 0 — Local STT Engine Benchmark (stt-wispr)
 
+> Dev-machine lab record. Every number here was measured on one specific developer
+> machine (see the Environment table) and is kept verbatim as an honest benchmark log.
+> Your hardware will differ. See README.md for the user-facing overview.
+
 Measured on the target machine, 2026-07-05. Every number below is wall-clock from the
 benchmark scripts in `spike/`, not an estimate or a leaderboard figure. Methodology:
 1 untimed warmup decode after model load, then the **median of 3 timed runs**; cold

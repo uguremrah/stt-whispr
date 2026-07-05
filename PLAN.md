@@ -1,5 +1,9 @@
 # stt-wispr — Implementation Plan
 
+> Dev-record. This is the original implementation plan (2026-07-05), kept for provenance.
+> Decision IDs D1-D17 are referenced from code comments and summarized in ARCHITECTURE.md.
+> See README.md for the user-facing overview.
+
 A fully-local, private dictation app for Windows 11. Every design decision below traces to
 RESEARCH.md; decision IDs (D1…) are referenced from code comments where the code alone can't
 justify itself.

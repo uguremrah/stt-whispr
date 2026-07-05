@@ -40,8 +40,8 @@ sherpa_onnx==1.13.3
 sounddevice==0.5.5
 soundfile==0.14.0
 soxr==1.1.0
-# Editable Git install with no remote (sttwispr==0.1.0)
--e c:\users\ugure\stt-wispr
+# Editable install of this package (sttwispr==0.1.0). Relative so it works from any clone.
+-e .
 tokenizers==0.23.1
 tqdm==4.68.3
 typing_extensions==4.16.0

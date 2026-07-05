@@ -1,5 +1,9 @@
 # Phase 1 manual test checklist
 
+> Dev-machine record. This checklist was written and run against the developer's own
+> setup (JBL WAVE BEAM earbuds, Windows 11). It documents the manual acceptance steps;
+> the device names and paths reflect that machine. See README.md for user-facing docs.
+
 The automated tests cover cleanup, VAD, and engine-on-file. These live checks need
 **you + the JBL earbuds** and cannot be automated. Run from the repo root with the venv
 Python: `.venv\Scripts\python -m sttwispr <command>`.

@@ -1,5 +1,9 @@
 # Local Wispr Flow Replacement — Research Report
 
+> Dev-record. This is the original research synthesis that motivated the design; it is a
+> point-in-time dev document (2026-07-05), kept for provenance. See README.md for the
+> user-facing overview and ARCHITECTURE.md for how the decisions map to the code.
+
 Deep-research synthesis, 2026-07-05. 24 sources fetched, 120 claims extracted, top 25
 adversarially verified (3 independent votes each): **17 confirmed, 2 refuted, 6 unverified**
 (verification aborted by API rate limit, not by refutation — marked below).
