@@ -21,6 +21,9 @@ dependencies = [
     "faster-whisper>=1.2",
     "pycaw>=20240210",
     "comtypes>=1.4",
+    # Phase 3 UI (PLAN D16): pill + tray + notifications. Essentials only (no WebEngine
+    # bloat). Chosen for the per-pixel-alpha pill AND macOS portability (D17).
+    "PySide6-Essentials>=6.7",
 ]
 
 [project.optional-dependencies]
