@@ -60,3 +60,97 @@ Every run appends one line to `%APPDATA%\stt-wispr\health.jsonl`.
   expected to still work, just worth noting in the health log.
 - Review `health.jsonl` after a week: watch `rms_dbfs` for AGC drift and `decode_ms` for
   latency creep (PLAN D12).
+
+---
+
+# Phase 2 manual test checklist -- hotkey + injection
+
+Phase 2 adds the foreground dictation loop: `python -m sttwispr run`. It loads the engine
+once (warm), installs the global hotkey (default **Ctrl+Shift+U**), watches the pinned
+device, and injects transcripts into the focused app. Ctrl+C quits cleanly.
+
+Automated coverage already proven (no human needed):
+- `pytest tests -q` -> state-machine unit tests (hold/tap, toggle, refuse-while-busy,
+  device-loss) plus Phase 1 tests.
+- `STTWISPR_LIVE_INJECT=1 pytest tests/test_injection_live.py -q` -> real paste into Notepad,
+  read back with WM_GETTEXT (this test kills any open Notepad first, then closes its own).
+- `python scripts/smoke_hotkey.py` -> synthesizes the hotkey, records ambient audio, lands
+  in the empty-utterance path, writes a health line, returns to IDLE.
+- `python scripts/run_cycle_demo.py` -> drives the real `run` CLI through one synthetic
+  cycle and a clean Ctrl+Break shutdown.
+
+The checks below need **you + the JBL earbuds + real speech** and cannot be automated.
+Start the loop once: `python -m sttwispr run` (leave it running; watch its console).
+
+## 1. Hold mode (push-to-talk) into Notepad
+
+1. Open Notepad, click into the text area.
+2. Press and HOLD Ctrl+Shift+U, speak 2-3 sentences, then RELEASE.
+   - [ ] Console shows `[REC]` on press, `[REC ptt] released after <ms>` on release,
+         `[TRANSCRIBING]`, then `[INJECTED <n> chars -> notepad.exe] via paste`, then `[IDLE]`.
+   - [ ] The text appears at the cursor with punctuation/capitalization.
+   - [ ] Your prior clipboard contents are restored (copy something first, dictate, then
+         Ctrl+V elsewhere -> you get the ORIGINAL copied text back, not the transcript).
+
+## 2. Held-modifier corruption is absent (gotcha #3)
+
+1. Deliberately keep HOLDING Ctrl+Shift for ~1 s AFTER you stop speaking, releasing late.
+   - [ ] The transcript still pastes correctly (no Ctrl+Shift+V / no shortcut misfire).
+   - [ ] Injection waits for the modifiers to clear before pasting (that is the pause).
+
+## 3. Tap mode (toggle)
+
+1. TAP Ctrl+Shift+U (quick press+release, under ~300 ms). Speak. TAP again to stop.
+   - [ ] Console shows `[REC toggle] latched ...` after the first tap and keeps recording.
+   - [ ] The second tap shows `[REC toggle] stopped -> transcribing` then injects.
+
+## 4. Other targets
+
+Repeat a hold-mode dictation into each; text should land at the cursor:
+   - [ ] Windows Terminal (if paste misbehaves, add `"windowsterminal.exe" = "type"` under
+         `[inject.per_app]` in config.toml and restart -> it switches to character typing).
+   - [ ] A Chrome textarea / address bar.
+   - [ ] The Claude Code prompt (this app's own use case).
+   - [ ] VS Code editor.
+
+## 5. Focus guard aborts wrong-window injection (PLAN D10)
+
+1. Click into Notepad, HOLD Ctrl+Shift+U and speak, and BEFORE releasing (or during the
+   modifier-release wait) click into a DIFFERENT window so focus changes.
+   - [ ] Console shows `[CLIPBOARD-ONLY <n> chars] focus_changed:<proc> (transcript left on
+         clipboard ...)`. Nothing is typed into the wrong window.
+   - [ ] Ctrl+V manually pastes the transcript (it is on the clipboard).
+
+## 6. Elevated-target degradation (gotcha #4 / UIPI)
+
+1. Open an ADMIN-elevated window (e.g. an elevated PowerShell), focus it, dictate.
+   - [ ] Console shows `[CLIPBOARD-ONLY <n> chars] elevated_target ...` (no silent failure).
+   - [ ] The transcript is on the clipboard for a manual paste.
+
+## 7. Busy refusal (policy: refuse, no re-entrancy)
+
+1. Dictate a long-ish utterance; while `[TRANSCRIBING]`/injection is on screen, press the
+   hotkey again.
+   - [ ] Console shows `[busy] ... hotkey ignored`. No second recording starts; no queue.
+
+## 8. Device loss blocks recording (PLAN D3)
+
+1. While the loop is running and IDLE, power the earbuds OFF.
+   - [ ] Console shows `[DEVICE LOST] ...`. Pressing the hotkey shows a refusal, not a
+         recording (never falls back to the laptop far-field mic).
+2. Power the earbuds back ON.
+   - [ ] Console shows `[IDLE] pinned mic restored; ready` and dictation works again.
+
+## 9. Clean shutdown
+
+1. Press Ctrl+C in the `run` console.
+   - [ ] It prints `[SHUTDOWN] ... clean: hook removed, device monitor stopped, COM released.`
+         and exits without a traceback.
+
+## Notes
+
+- First recording after the earbuds have been idle may capture less than you spoke (the
+  Bluetooth HFP mic takes ~0.5-1 s to start streaming). Speak a beat after pressing.
+- The hook self-heals: if Windows silently removes it (a slow callback exceeding the 1 s
+  LowLevelHooksTimeout), the heartbeat re-installs it within `heartbeat_s` and appends a
+  `hook_reinstalled` line to health.jsonl.
