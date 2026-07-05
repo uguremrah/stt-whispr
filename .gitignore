@@ -1,0 +1,12 @@
+# Phase 0 spike + future app
+models/
+.venv/
+__pycache__/
+*.pyc
+spike/audio/user/
+
+# OS / editor cruft
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
