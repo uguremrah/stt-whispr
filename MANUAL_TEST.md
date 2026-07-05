@@ -154,3 +154,82 @@ Repeat a hold-mode dictation into each; text should land at the cursor:
 - The hook self-heals: if Windows silently removes it (a slow callback exceeding the 1 s
   LowLevelHooksTimeout), the heartbeat re-installs it within `heartbeat_s` and appends a
   `hook_reinstalled` line to health.jsonl.
+
+---
+
+# Phase 3 manual test checklist -- tray app + pill + autostart
+
+Phase 3 makes the loop a background tray app with a Wispr-style recording-indicator pill:
+`python -m sttwispr tray` (QApplication on the main thread, orchestrator on a worker thread).
+`run` (console mode) is kept for debugging. UI config lives in the `[ui]` section of
+config.toml (pill_enabled / theme / pill_position / pill_offset / pill_monitor).
+
+Automated coverage already proven (no human needed):
+- `pytest tests -q` -> adds `test_ui_model.py` (pill/tray mapping, level coalescing, waveform,
+  pulse, dBFS normalizer) and `test_portability.py` (ui/ + app_core import NO Win32/ctypes, D17).
+- `python scripts/pill_cycle_demo.py` -> drives the real Pill HIDDEN->RECORDING->TRANSCRIBING
+  ->HIDDEN, asserts visibility at each step, saves `spike/artifacts/pill_recording.png`
+  (current theme) and `..._light.png` (cream/Wispr reference look). No mic, no engine.
+- `python scripts/tray_cycle_demo.py` -> the FULL tray wiring under a synthetic hotkey:
+  asserts the pill goes RECORDING (visible) -> TRANSCRIBING (visible) -> IDLE (hidden) and
+  the worker tears down cleanly; saves a live screenshot. Needs the JBL mic active.
+- `python scripts/pill_focus_inject.py` -> proves the visible pill steals NO focus: Notepad
+  stays foreground with the pill up and the real inject.py paste still succeeds (the
+  product-breaking failure mode, tested not assumed).
+
+The checks below need **you** at the machine.
+
+## 1. Pill look vs the Wispr reference
+
+1. Open `spike/artifacts/pill_recording_light.png` (cream body, dark rounded border, ~18
+   centered vertical bars) and compare to your Wispr Flow reference screenshot.
+   - [ ] Silhouette, proportions, and bar style read as the same family. If not, tune
+         `_PILL_W/_PILL_H/_NBARS/_BAR_W/_BAR_GAP` and the `_LIGHT`/`_DARK` colours in
+         `src/sttwispr/ui/pill.py`.
+2. Start `python -m sttwispr tray` from a terminal (so you see the log), HOLD Ctrl+Shift+U
+   and speak.
+   - [ ] The pill appears bottom-center with a LIVE waveform that tracks your voice.
+   - [ ] On release it switches to the gentle TRANSCRIBING pulse (clearly different from the
+         live waveform), then hides when the text is injected.
+   - [ ] `theme = "auto"` follows your Windows light/dark setting; force `"light"`/`"dark"`
+         in `[ui]` to override.
+
+## 2. Daily feel
+
+1. Leave `tray` running and dictate into a few real apps over a session.
+   - [ ] The pill never covers your cursor/typing area annoyingly (adjust `pill_offset` or
+         `pill_position` = top-center / bottom-right / bottom-left if it does).
+   - [ ] The pill never flickers focus or interrupts what you are typing (it is click-through
+         and never activates).
+   - [ ] Injection into the focused app still works exactly as in Phase 2 WITH the pill up.
+
+## 3. Tray icon + menu
+
+1. Find the stt-wispr icon in the tray (colour tracks state: green idle / red recording /
+   amber transcribing / grey mic-lost / blue paused).
+   - [ ] Right-click -> "Pause listening": the hotkey stops recording; icon turns blue; menu
+         item becomes "Resume listening". Resume restores normal behaviour.
+   - [ ] "Open config" opens config.toml; "Open health log" opens health.jsonl.
+   - [ ] Power the JBL earbuds off/on -> a tray notification for lost/restored appears.
+   - [ ] Trigger a clipboard-only inject (Phase 2 check 5: change focus mid-dictation) ->
+         the pill flashes red briefly and a tray notification says the transcript is on the
+         clipboard.
+   - [ ] "Quit" exits cleanly (icon disappears, hook removed).
+
+## 4. Autostart after reboot
+
+1. `python -m sttwispr autostart install`, then `... autostart status`.
+   - [ ] Status prints INSTALLED with the pythonw.exe `-m sttwispr tray` command.
+2. Reboot (or log out and back in).
+   - [ ] The tray icon appears automatically with NO console window; dictation works without
+         launching anything.
+3. `python -m sttwispr autostart uninstall`, then `... autostart status`.
+   - [ ] Status prints NOT installed. The tray app no longer starts at logon.
+
+## Notes
+
+- Under autostart the app runs via pythonw.exe (no console), so all output goes to
+  `%APPDATA%\stt-wispr\tray.log`. Tail that file to debug a silent startup problem.
+- The pill takes no input and never appears in the taskbar / Alt-Tab (Qt.Tool +
+  WindowTransparentForInput). If it ever DID take focus, the D10 guard would abort every
+  injection -- `scripts/pill_focus_inject.py` guards against that regression.

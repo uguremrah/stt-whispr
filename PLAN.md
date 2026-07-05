@@ -38,7 +38,9 @@ justify itself.
 | D12 | **Per-utterance health log** (JSONL: timestamp, device ID actually used, RMS level, duration, VAD-trimmed duration, decode ms, engine, text length) + tray "health" view | Makes AGC drift, device drift, latency creep visible instead of mysterious |
 | D13 | Mic setup script: disable Windows "audio enhancements" on the pinned endpoint; never add denoising | Enhancement verified harmful to ASR in 40/40 configs; AGC itself treated as uncontrollable |
 | D14 | Autostart: HKCU Run key → pythonw launcher; tray via pystray | Non-elevated, no UAC, standard |
-| D15 | Language: **Python 3.11+**, src-layout package, no GUI framework (tray menu + toasts + config file) | Owner's stack; the hard part is configuration correctness, not code volume |
+| D15 | Language: **Python 3.11+**, src-layout package. ~~No GUI framework~~ *(superseded 2026-07-05 by D16)* | Owner's stack; the hard part is configuration correctness, not code volume |
+| D16 | UI stack: **PySide6/Qt** for the recording-indicator overlay pill (user requirement, Wispr-style waveform), tray icon, and notifications | Per-pixel-alpha chic ceiling AND macOS portability (user plans a Mac adaptation); one framework for all UI |
+| D17 | **Portability boundary**: `ui/` and `app_core` must never import Win32; platform-specific modules (hotkey, inject, devices, recorder glue) stay isolated behind their current interfaces | Engine/VAD/cleanup/config/sounddevice are already cross-platform; a Mac port swaps only the four Win32 modules |
 
 ## Architecture
 
