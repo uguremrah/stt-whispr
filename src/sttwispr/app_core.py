@@ -208,7 +208,8 @@ class Orchestrator:
     while the machine sits in TRANSCRIBING/INJECTING, so hotkeys pressed meanwhile refuse.
     """
 
-    def __init__(self, config, engine, on_line=None, ignore_injected=True):
+    def __init__(self, config, engine, on_line=None, ignore_injected=True,
+                 on_state=None, on_level=None, on_notify=None):
         self.config = config
         self.engine = engine
         # gotcha #2: production ignores injected events so our own Ctrl+V can't
@@ -216,6 +217,17 @@ class Orchestrator:
         # via SendInput on purpose. This is the ONLY behavioral difference for test mode.
         self._ignore_injected = bool(ignore_injected)
         self._on_line = on_line or (lambda s: print(s, flush=True))
+        # Phase 3 UI hooks (PLAN D16/D17): PLAIN callables, NO Qt here. The tray app wires
+        # these to Qt signal.emit (thread-safe, queued to the UI thread); the console `run`
+        # path leaves them as no-ops. Keeping app_core Qt-free is the portability boundary.
+        #   on_state(state_str)       -- called on every state-machine transition
+        #   on_level(rms_float)       -- forwarded straight to the Recorder's live-level hook
+        #   on_notify(kind, message)  -- discrete events: device_lost/device_restored/
+        #                                inject_abort/paused/resumed
+        self._on_state = on_state or (lambda s: None)
+        self._on_level = on_level or (lambda x: None)
+        self._on_notify = on_notify or (lambda kind, msg: None)
+        self._paused = False
         self._q = queue.Queue()
         self._machine = DictationStateMachine(tap_ms=config.hotkey_tap_ms)
         self._hotkey = None
@@ -233,6 +245,11 @@ class Orchestrator:
 
     # -- input plumbing (all push onto the one queue) -----------------------
     def _on_hotkey(self, kind, ts):
+        # Paused (tray "Pause listening"): swallow hotkey events so no recording starts.
+        # Read of a bool is atomic in CPython; this runs on the hook thread and must stay
+        # trivial (gotcha #1). Dropping the DOWN and any later UP keeps the machine in IDLE.
+        if self._paused:
+            return
         self._q.put(_Ev(Event.KEY_DOWN if kind == "down" else Event.KEY_UP, ts, None))
 
     def _on_device_lost(self):
@@ -292,6 +309,22 @@ class Orchestrator:
     def shutdown(self):
         self._q.put(_Ev(Event.SHUTDOWN, None, None))
 
+    def pause(self):
+        """Stop reacting to the hotkey (tray "Pause listening"). Thread-safe flag flip."""
+        self._paused = True
+        self._on_line("[PAUSED] listening paused; hotkey ignored until resumed")
+        self._on_notify("paused", "Dictation paused")
+
+    def resume(self):
+        """Resume reacting to the hotkey (tray "Resume listening")."""
+        self._paused = False
+        self._on_line("[RESUMED] listening resumed")
+        self._on_notify("resumed", "Dictation resumed")
+
+    @property
+    def paused(self):
+        return self._paused
+
     # -- main loop ----------------------------------------------------------
     def run(self):
         """Drain the event queue until SHUTDOWN or KeyboardInterrupt."""
@@ -303,6 +336,9 @@ class Orchestrator:
         self._resolve_device()
         self._on_line("[IDLE] ready -- press %s to dictate (Ctrl+C to quit)"
                       % self._hotkey_label())
+        # Emit the starting state so the UI shows the right tray icon before the first event
+        # (IDLE normally, or DEVICE_LOST if the pinned mic was already absent at startup).
+        self._emit_state(self._machine.state, None)
         while True:
             try:
                 # Poll with a timeout, never block forever: a bare queue.get() blocks in C
@@ -320,8 +356,24 @@ class Orchestrator:
                 self._cached = None
             elif ev.kind == Event.DEVICE_RESTORED:
                 self._resolve_device()
+            prev_state = self._machine.state
             actions = self._machine.on_event(ev.kind, ev.ts, ev.payload)
+            new_state = self._machine.state
+            # Emit the state change BEFORE _apply runs: the heavy STOP_AND_TRANSCRIBE /
+            # INJECT work executes inline inside _apply, so notifying here lets the pill
+            # switch to the TRANSCRIBING pulse (on the UI thread) WHILE decoding runs,
+            # instead of only after it finishes.
+            if new_state != prev_state:
+                self._emit_state(new_state, prev_state)
             self._apply(actions)
+
+    def _emit_state(self, new_state, prev_state):
+        """Push a state transition to the UI hooks (state icon + device-change toasts)."""
+        self._on_state(new_state)
+        if new_state == State.DEVICE_LOST and prev_state != State.DEVICE_LOST:
+            self._on_notify("device_lost", "Pinned microphone lost; recording blocked")
+        elif prev_state == State.DEVICE_LOST and new_state == State.IDLE:
+            self._on_notify("device_restored", "Pinned microphone restored; ready")
 
     def _hotkey_label(self):
         return "+".join([m.capitalize() for m in self.config.hotkey_modifiers] + [self.config.hotkey_key.upper()])
@@ -365,7 +417,8 @@ class Orchestrator:
         idx, native_sr, dev_id, dev_name = self._cached
         self._rec_device = (dev_id, dev_name)
         self._focus_hwnd = injectmod.foreground_window()  # D10: capture target at START
-        self._recorder = Recorder(idx, native_sr=native_sr).start()
+        # on_level drives the pill's live waveform; harmless no-op in console mode.
+        self._recorder = Recorder(idx, native_sr=native_sr, on_level=self._on_level).start()
 
     def _do_discard_recording(self):
         if self._recorder is not None:
@@ -437,6 +490,10 @@ class Orchestrator:
             else:
                 self._on_line("[CLIPBOARD-ONLY %d chars] %s (transcript left on clipboard for manual paste)"
                               % (result.chars, result.reason))
+                # Degraded path (focus moved / elevated target / modifiers held): flash the
+                # pill and toast so the user knows the text is on the clipboard, not typed.
+                self._on_notify("inject_abort",
+                                "Injection aborted (%s); transcript on clipboard" % result.reason)
         except Exception as e:
             # Last-ditch: at least keep the transcript on the clipboard.
             try:
@@ -444,6 +501,7 @@ class Orchestrator:
             except Exception:
                 pass
             self._on_line("[ERROR] injection failed: %r (transcript left on clipboard)" % e)
+            self._on_notify("inject_abort", "Injection failed; transcript on clipboard")
         finally:
             self._focus_hwnd = None
             self._q.put(_Ev(Event.INJECT_DONE, None, None))

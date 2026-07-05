@@ -17,12 +17,19 @@ No emoji anywhere in this file (project convention for .py).
 """
 import queue
 import sys
+import time
 
 import numpy as np
 import sounddevice as sd
 import soxr
 
 TARGET_SR = 16000
+
+# Cap live-level callbacks to ~30 Hz. The audio callback fires far faster (per host
+# block); throttling AT THE SOURCE keeps the pill's cross-thread signal from ever
+# flooding the Qt event loop (Phase 3 brief), independent of any UI-side coalescing.
+_LEVEL_HZ = 30.0
+_LEVEL_MIN_INTERVAL = 1.0 / _LEVEL_HZ
 
 
 def rms_dbfs(samples):
@@ -57,10 +64,19 @@ class Recorder:
     meta: {capture_path, stream_sr, xruns}
     """
 
-    def __init__(self, device_index, target_sr=TARGET_SR, native_sr=None):
+    def __init__(self, device_index, target_sr=TARGET_SR, native_sr=None, on_level=None):
         self.device_index = device_index
         self.target_sr = target_sr
         self._native_sr_hint = native_sr
+        # on_level(rms): optional live-amplitude hook for the recording-indicator pill
+        # (Phase 3). Additive and off by default, so record-once / the console `run` path
+        # and every existing test are byte-for-byte unaffected. It is the ONLY place with
+        # the raw stream, and the audio callback already does near-nothing per block, so a
+        # throttled RMS here is the minimal touch. The callable must be thread-safe: it is
+        # invoked from the PortAudio callback thread (in production it is a Qt signal.emit,
+        # which is thread-safe and queues to the UI thread).
+        self._on_level = on_level
+        self._last_level_t = 0.0
         self._q = queue.Queue()
         self._stream = None
         self._stream_sr = None
@@ -72,6 +88,18 @@ class Recorder:
             # Underruns/overruns are surfaced via the xrun count, not printed per-frame.
             self._xruns += 1
         self._q.put(indata.copy())
+        if self._on_level is not None:
+            now = time.monotonic()
+            if now - self._last_level_t >= _LEVEL_MIN_INTERVAL:
+                self._last_level_t = now
+                try:
+                    x = np.asarray(indata, dtype=np.float64).reshape(-1)
+                    x = x[np.isfinite(x)]
+                    rms = float(np.sqrt(np.mean(np.square(x)))) if x.size else 0.0
+                    self._on_level(rms)
+                except Exception:
+                    # A UI hook must never take the audio callback down.
+                    pass
 
     def start(self):
         # PRIMARY: WASAPI shared mode + AUTOCONVERTPCM at 16 kHz mono (D4).

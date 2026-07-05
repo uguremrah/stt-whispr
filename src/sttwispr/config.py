@@ -87,6 +87,20 @@ modifier_release_timeout_ms = 2000
 # misbehaves. Match is case-insensitive on the executable name.
 # "conhost.exe" = "type"
 # "windowsterminal.exe" = "type"
+
+[ui]
+# Recording-indicator overlay pill + tray (PLAN D16). All Qt; ports to macOS unchanged.
+# Master switch for the on-screen pill. The tray icon is always shown in `tray` mode.
+pill_enabled = true
+# Colour theme: "light", "dark", or "auto" (follow the OS colour scheme).
+theme = "auto"
+# Pill anchor on the chosen monitor: "bottom-center" (default, like Wispr Flow),
+# "top-center", "bottom-right", or "bottom-left".
+pill_position = "bottom-center"
+# Gap in device-independent pixels between the pill and the anchored screen edge.
+pill_offset = 48
+# Monitor index for the pill (0 = primary). Clamped to the available monitor count.
+pill_monitor = 0
 """
 
 DEFAULT_CORRECTIONS_TOML = """\
@@ -189,6 +203,16 @@ class Config:
         self.inject_modifier_release_timeout_ms = int(j.get("modifier_release_timeout_ms", 2000))
         per_app = j.get("per_app", {})
         self.inject_per_app = {str(k).strip().lower(): str(v).strip().lower() for k, v in per_app.items()}
+
+        # Phase 3: UI (pill + tray). Defaults live here as well as in DEFAULT_CONFIG_TOML
+        # so a config.toml written by a Phase 1/2 build -- which has no [ui] section and is
+        # never overwritten -- still yields sensible pill/tray defaults instead of crashing.
+        u = data.get("ui", {})
+        self.ui_pill_enabled = bool(u.get("pill_enabled", True))
+        self.ui_theme = str(u.get("theme", "auto")).strip().lower()
+        self.ui_pill_position = str(u.get("pill_position", "bottom-center")).strip().lower()
+        self.ui_pill_offset = int(u.get("pill_offset", 48))
+        self.ui_pill_monitor = int(u.get("pill_monitor", 0))
 
 
 def load_config():
