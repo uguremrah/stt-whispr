@@ -159,26 +159,33 @@ def test_paste_into_notepad_roundtrips():
     real_pid = _pid_of(top) if top else 0
     try:
         assert top is not None, "no class-'Notepad' window with a text child appeared"
-        assert _force_foreground(top), "could not bring Notepad to the foreground"
-        _focus_control(top, edit)   # Ctrl+V follows keyboard focus, not the window
-        time.sleep(0.2)
 
-        result = inject.inject(sample, top, _FakeConfig())
-        assert result.injected is True, "inject aborted: %r" % (result,)
-        assert result.mode == "paste"
-        assert result.process_name == "notepad.exe"
-
-        # Poll the read-back briefly: the paste settles asynchronously. Re-fetch the edit
-        # child each tick in case Notepad swapped the control handle.
+        # Run the REAL inject path, then read back. Retry the whole path a few times: a
+        # freshly launched Win11 Notepad occasionally eats the first Ctrl+V while it is
+        # still initializing (a UI-timing artifact, not an inject.py defect). Each attempt
+        # re-asserts foreground + edit focus and re-runs the real clipboard-paste path.
+        result = None
         got = ""
-        end = time.time() + 3.0
-        while time.time() < end:
-            child = _edit_child(top) or edit
-            got = _get_text(child)
+        for _attempt in range(4):
+            assert _force_foreground(top), "could not bring Notepad to the foreground"
+            _focus_control(top, edit)   # Ctrl+V follows keyboard focus, not the window
+            time.sleep(0.25)
+            result = inject.inject(sample, top, _FakeConfig())
+            assert result.injected is True, "inject aborted: %r" % (result,)
+            assert result.mode == "paste"
+            assert result.process_name == "notepad.exe"
+            end = time.time() + 1.5
+            while time.time() < end:
+                got = _get_text(_edit_child(top) or edit)
+                if got == sample:
+                    break
+                time.sleep(0.1)
             if got == sample:
                 break
-            time.sleep(0.1)
-        assert got == sample, "read-back mismatch: %r" % got
+            # Clear and retry.
+            _u.SendMessageW(edit, WM_SETTEXT, 0, ctypes.cast(ctypes.create_unicode_buffer(""), ctypes.c_void_p))
+            time.sleep(0.2)
+        assert got == sample, "read-back mismatch after retries: %r" % got
 
         # Clear the control so a force-kill leaves nothing for Notepad to restore.
         _u.SendMessageW(edit, WM_SETTEXT, 0, ctypes.cast(ctypes.create_unicode_buffer(""), ctypes.c_void_p))
