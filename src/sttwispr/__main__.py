@@ -1,11 +1,13 @@
-"""stt-wispr CLI (Phase 1).
+"""stt-wispr CLI (Phases 1-2).
 
   python -m sttwispr devices      list capture endpoints, flag the pinned match
   python -m sttwispr record-once  full pipeline: pinned WASAPI capture -> Silero trim
                                   -> engine -> cleanup -> stdout + clipboard + health log
+  python -m sttwispr run          foreground dictation loop: global hotkey (Ctrl+Shift+U)
+                                  -> record -> transcribe -> inject into the focused app.
+                                  Ctrl+C to quit. (Tray/autostart is Phase 3.)
 
-No hotkeys / tray / injection here (Phases 2-3). Device loss is reported LOUDLY and never
-falls back silently (PLAN D3).
+Device loss is reported LOUDLY and never falls back silently (PLAN D3).
 
 No emoji anywhere in this file (project convention for .py).
 """
@@ -173,14 +175,31 @@ def cmd_record_once(config):
         monitor.stop()
 
 
+def cmd_run(config):
+    # Load the engine ONCE, warm, and keep it resident for the whole session (D6):
+    # ~1.3 s cold load must not be paid per hotkey press.
+    print("Loading engine %r (kept warm for the session) ..." % config.engine)
+    engine = load_engine(config)
+    print("Engine ready. Hotkey: %s (hold = push-to-talk, tap = toggle)."
+          % "+".join([m.capitalize() for m in config.hotkey_modifiers] + [config.hotkey_key.upper()]))
+    import os
+    from .app_core import run_app
+    # STTWISPR_SEE_INJECTED=1 is a test-only hook: it makes the hook react to injected
+    # (SendInput) events so an automated driver can synthesize the hotkey. Production
+    # leaves it unset -> injected events are ignored (gotcha #2).
+    ignore_injected = os.environ.get("STTWISPR_SEE_INJECTED") != "1"
+    return run_app(config, engine, ignore_injected=ignore_injected)
+
+
 def main(argv=None):
     _utf8_stdout()
-    parser = argparse.ArgumentParser(prog="sttwispr", description="Local dictation pipeline (Phase 1).")
+    parser = argparse.ArgumentParser(prog="sttwispr", description="Local dictation pipeline (Phases 1-2).")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("devices", help="list capture endpoints and flag the pinned match")
     # Accept both spellings for the pipeline command.
     sub.add_parser("record-once", help="record once, run the full pipeline")
     sub.add_parser("record_once", help=argparse.SUPPRESS)
+    sub.add_parser("run", help="foreground dictation loop: hotkey -> record -> inject")
     args = parser.parse_args(argv)
 
     config = load_config()
@@ -191,6 +210,8 @@ def main(argv=None):
         return 0
     if args.command in ("record-once", "record_once"):
         return cmd_record_once(config)
+    if args.command == "run":
+        return cmd_run(config)
 
     parser.print_help()
     return 1
