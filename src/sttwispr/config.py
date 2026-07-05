@@ -49,6 +49,44 @@ beam_size = 1
 threshold = 0.5
 min_speech_ms = 250
 speech_pad_ms = 120
+
+[hotkey]
+# Global dictation hotkey (PLAN D7/D8). Default Ctrl+Shift+U. The combo is captured
+# by a WH_KEYBOARD_LL hook and SWALLOWED so the focused app never sees it. Modifiers
+# are matched by group (left or right count the same); key is a single letter/digit
+# or a named key (e.g. "F9", "Space").
+modifiers = ["ctrl", "shift"]
+key = "U"
+# Hold vs tap discrimination (D8): recording starts on key-DOWN immediately. Release
+# within tap_ms latches TOGGLE mode (recording continues until the next tap); release
+# later means push-to-talk (recording stops on release). No audio is lost while
+# deciding because capture already started on key-down.
+tap_ms = 300
+# Hook self-heal: every heartbeat_s the watchdog probes the hook with a sentinel
+# injected key; if the hook was silently removed by Windows (LowLevelHooksTimeout,
+# the documented cause of hotkeys "mysteriously dying") it is re-installed and the
+# event is written to health.jsonl. Set to 0 to disable the watchdog.
+heartbeat_s = 30
+
+[inject]
+# Text injection (PLAN D9/D10). "paste" = clipboard-save -> set transcript ->
+# SendInput Ctrl+V -> restore clipboard (prior-art consensus). "type" = SendInput
+# KEYEVENTF_UNICODE character typing (slower; for apps where paste misbehaves).
+mode = "paste"
+# Delay after Ctrl+V before the previous clipboard contents are restored. Too short
+# and the paste races the restore; 150 ms is comfortable.
+restore_clipboard_delay_ms = 150
+# Held hotkey modifiers (the Ctrl+Shift of the hotkey) corrupt injected Ctrl+V into
+# other shortcuts (documented). Injection waits up to this long for ALL physical
+# modifiers to be released first (GetAsyncKeyState). On timeout it skips injection
+# and leaves the transcript on the clipboard only.
+modifier_release_timeout_ms = 2000
+
+[inject.per_app]
+# Per-app override: foreground process name -> injection mode, for apps where paste
+# misbehaves. Match is case-insensitive on the executable name.
+# "conhost.exe" = "type"
+# "windowsterminal.exe" = "type"
 """
 
 DEFAULT_CORRECTIONS_TOML = """\
@@ -134,6 +172,23 @@ class Config:
         self.vad_threshold = float(v.get("threshold", 0.5))
         self.vad_min_speech_ms = int(v.get("min_speech_ms", 250))
         self.vad_speech_pad_ms = int(v.get("speech_pad_ms", 120))
+
+        # Phase 2: hotkey + injection. Defaults live here (not only in
+        # DEFAULT_CONFIG_TOML) so a config.toml written by a Phase 1 build -- which
+        # has no [hotkey]/[inject] sections and is never overwritten -- still yields
+        # the Ctrl+Shift+U default rather than crashing.
+        h = data.get("hotkey", {})
+        self.hotkey_modifiers = [str(m).strip().lower() for m in h.get("modifiers", ["ctrl", "shift"])]
+        self.hotkey_key = str(h.get("key", "U"))
+        self.hotkey_tap_ms = int(h.get("tap_ms", 300))
+        self.hotkey_heartbeat_s = float(h.get("heartbeat_s", 30))
+
+        j = data.get("inject", {})
+        self.inject_mode = str(j.get("mode", "paste")).strip().lower()
+        self.inject_restore_delay_ms = int(j.get("restore_clipboard_delay_ms", 150))
+        self.inject_modifier_release_timeout_ms = int(j.get("modifier_release_timeout_ms", 2000))
+        per_app = j.get("per_app", {})
+        self.inject_per_app = {str(k).strip().lower(): str(v).strip().lower() for k, v in per_app.items()}
 
 
 def load_config():
